@@ -60,6 +60,9 @@ tasks.named("sourcesJar") {
 
 jar {
 	dependsOn("runDatagen")
+	from("src/main/generated") {
+		duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+	}
 
 	def projectName = project.name
 	inputs.property "projectName", projectName
