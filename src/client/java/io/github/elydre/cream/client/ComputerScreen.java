@@ -3,6 +3,8 @@ package io.github.elydre.cream.client;
 import io.github.elydre.cream.networking.ComputerClosePayload;
 import io.github.elydre.cream.networking.ComputerKeyPayload;
 
+import java.util.ArrayList;
+
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
@@ -21,9 +23,30 @@ public class ComputerScreen extends Screen {
     private static final int FONT_Y = 10;
     private static final int SCREEN_BORDER = 5;
     private static boolean ctrlPressed = false;
+    private static final int[] COLORS = {
+        0xFF000000,
+        0xFFAA0000,
+        0xFF00AA00,
+        0xFFAAAA00,
+        0xFF0000AA,
+        0xFFAA00AA,
+        0xFF00AAAA,
+        0xFFAAAAAA,
+        0xFF555555,
+        0xFFFF5555,
+        0xFF55FF55,
+        0xFFFFFF55,
+        0xFF5555FF,
+        0xFFFF55FF,
+        0xFF55FFFF,
+        0xFFFFFFFF
+    };
 
 
     private final BlockPos computerPos;
+    private short[] cachedScreen;
+    private BackgroundRun[] backgroundRuns = new BackgroundRun[0];
+    private TextRun[] textRuns = new TextRun[0];
     private static final FontDescription TERMINAL_FONT =
         new FontDescription.Resource(
                 Identifier.fromNamespaceAndPath("cream", "terminal")
@@ -41,38 +64,79 @@ public class ComputerScreen extends Screen {
     }
 
     private static int color4bit_to_mc(int color) {
-        int[] colors = {
-            0xFF000000, // black
-            0xFFAA0000, // red
-            0xFF00AA00, // green
-            0xFFAAAA00, // yellow
-            0xFF0000AA, // blue
-            0xFFAA00AA, // magenta
-            0xFF00AAAA, // cyan
-            0xFFAAAAAA, // white
-            0xFF555555, // bright black (gray)
-            0xFFFF5555, // bright red
-            0xFF55FF55, // bright green
-            0xFFFFFF55, // bright yellow
-            0xFF5555FF, // bright blue
-            0xFFFF55FF, // bright magenta
-            0xFF55FFFF, // bright cyan
-            0xFFFFFFFF  // bright white
-        };
-
         if (color > 15)
             return 0xFFFFFFFF;
 
-        return colors[color];
+        return COLORS[color];
+    }
+
+    private void updateRenderRuns(short[] screen) {
+        if (screen == cachedScreen) {
+            return;
+        }
+
+        ArrayList<BackgroundRun> backgrounds = new ArrayList<>();
+        ArrayList<TextRun> texts = new ArrayList<>();
+
+        for (int y = 0; y < 25; y++) {
+            int rowStart = y * 80;
+
+            for (int x = 0; x < 80;) {
+                int backgroundColor = (screen[rowStart + x] >> 12) & 0x0F;
+                int runEnd = x + 1;
+                while (backgroundColor != 0 && runEnd < 80
+                        && ((screen[rowStart + runEnd] >> 12) & 0x0F) == backgroundColor) {
+                    runEnd++;
+                }
+
+                if (backgroundColor != 0) {
+                    backgrounds.add(new BackgroundRun(x, y, runEnd - x, color4bit_to_mc(backgroundColor)));
+                }
+
+                x = runEnd;
+            }
+
+            for (int x = 0; x < 80;) {
+                char firstCharacter = (char) (screen[rowStart + x] & 0xFF);
+                if (firstCharacter == 0 || firstCharacter == ' ') {
+                    x++;
+                    continue;
+                }
+
+                int foregroundColor = (screen[rowStart + x] >> 8) & 0x0F;
+                int runEnd = x + 1;
+                while (!Character.isISOControl(firstCharacter)
+                        && runEnd < 80
+                        && isRenderableCharacter(screen[rowStart + runEnd])
+                        && ((screen[rowStart + runEnd] >> 8) & 0x0F) == foregroundColor) {
+                    runEnd++;
+                }
+
+                StringBuilder line = new StringBuilder(runEnd - x);
+                for (int characterX = x; characterX < runEnd; characterX++) {
+                    char character = (char) (screen[rowStart + characterX] & 0xFF);
+                    line.append(character);
+                }
+
+                Component text = Component.literal(line.toString())
+                        .setStyle(Style.EMPTY.withFont(TERMINAL_FONT));
+                texts.add(new TextRun(x, y, text, color4bit_to_mc(foregroundColor)));
+                x = runEnd;
+            }
+        }
+
+        cachedScreen = screen;
+        backgroundRuns = backgrounds.toArray(BackgroundRun[]::new);
+        textRuns = texts.toArray(TextRun[]::new);
+    }
+
+    private static boolean isRenderableCharacter(short cell) {
+        char character = (char) (cell & 0xFF);
+        return character != 0 && character != ' ' && !Character.isISOControl(character);
     }
 
     @Override
-    public void extractRenderState(
-            GuiGraphicsExtractor graphics,
-            int mouseX,
-            int mouseY,
-            float delta
-    ) {
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
         short[] screen = ComputerClientState.getScreen(computerPos);
 
         // calculate the starting position to center the screen
@@ -92,60 +156,38 @@ public class ComputerScreen extends Screen {
             return;
         }
 
-        for (int y = 0; y < 25; y++) {
-            for (int x = 0; x < 80; x++) {
+        updateRenderRuns(screen);
 
-                int index = y * 80 + x;
-                char character =  (char) (screen[index] & 0xFF);
-                int fgColor = (screen[index] >> 8) & 0x0F;
-                int bgColor = (screen[index] >> 12) & 0x0F;
+        for (BackgroundRun run : backgroundRuns) {
+            graphics.fill(
+                    startX + run.x() * FONT_X,
+                    startY + run.y() * (FONT_Y + 1),
+                    startX + (run.x() + run.length()) * FONT_X,
+                    startY + (run.y() + 1) * (FONT_Y + 1),
+                    run.color()
+            );
+        }
 
-                if (character == 0) {
-                    character = ' ';
-                }
-
-                Component text =
-                        Component.literal(String.valueOf(character))
-                                .setStyle(
-                                        Style.EMPTY.withFont(TERMINAL_FONT)
-                                );
-
-                if (bgColor != 0) {
-                    graphics.fill(
-                            startX + x * FONT_X,
-                            startY + y * (FONT_Y+1),
-                            startX + (x + 1) * FONT_X,
-                            startY + (y + 1) * (FONT_Y+1),
-                            color4bit_to_mc(bgColor)
-                    );
-                }
-
-                graphics.text(
-                        font,
-                        text,
-                        startX + x * FONT_X,
-                        startY + y * (FONT_Y+1),
-                        color4bit_to_mc(fgColor),
-                        false
-                );
-            }
+        for (TextRun run : textRuns) {
+            graphics.text(
+                    font,
+                    run.text(),
+                    startX + run.x() * FONT_X,
+                    startY + run.y() * (FONT_Y + 1),
+                    run.color(),
+                    false
+            );
         }
 
         int cursorPosition = ComputerClientState.getCursorPosition(computerPos);
         int cursorX = startX + (cursorPosition % 80) * FONT_X;
         int cursorY = startY + (cursorPosition / 80) * (FONT_Y + 1);
-        int cursorColor = 0xFFFF0000;
-
-        for (int y = 0; y < FONT_Y; y++) {
-            graphics.fill(
-                    cursorX,
-                    cursorY + y - 1,
-                    cursorX + 1,
-                    cursorY + y,
-                    cursorColor
-            );
-        }
+        graphics.fill(cursorX, cursorY - 1, cursorX + 1, cursorY + FONT_Y - 1, 0xFFFF0000);
     }
+
+    private record BackgroundRun(int x, int y, int length, int color) {}
+
+    private record TextRun(int x, int y, Component text, int color) {}
 
     @Override
     public boolean keyPressed(KeyEvent event) {

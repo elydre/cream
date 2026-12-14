@@ -3,11 +3,11 @@ package io.github.elydre.cream.commands;
 import io.github.elydre.cream.components.FloppyProgram;
 import io.github.elydre.cream.ModComponents;
 import io.github.elydre.cream.items.FloppyDisk;
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.arguments.StringArgument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -42,7 +42,7 @@ public class RenameCommand {
             return 0;
         }
 
-        String programName = StringArgumentType.getString(context, "name");
+        String programName = StringArgument.getString(context, "name");
         stack.set(
                 ModComponents.FLOPPY_PROGRAM,
                 new FloppyProgram(programName, program.copyData())

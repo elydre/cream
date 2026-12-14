@@ -3,11 +3,11 @@ package io.github.elydre.cream.commands;
 import io.github.elydre.cream.components.FloppyProgram;
 import io.github.elydre.cream.ModComponents;
 import io.github.elydre.cream.items.FloppyDisk;
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.arguments.StringArgument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -69,7 +69,7 @@ public class FlashCommand {
             CommandContext<CommandSourceStack> context,
             ServerPlayer player
     ) {
-        String url = StringArgumentType.getString(context, "url");
+        String url = StringArgument.getString(context, "url");
         URI uri;
 
         try {
